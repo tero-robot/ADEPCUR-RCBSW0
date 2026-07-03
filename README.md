@@ -4,9 +4,6 @@ Firmware para la placa de control del ROVER, basada en un **STM32F411CE
 ("Blackpill")**. Procesa telecomandos y publica telemetría por UART, y controla
 los dos pares de motores a través de un **L298N**.
 
-> Documentación técnica y código en inglés; estas instrucciones en español.
-> Proyecto hobby entre amigos 🙂
-
 ![Diagrama de bloques](./doc/assets/block-diagram.png)
 
 ## Qué hace
