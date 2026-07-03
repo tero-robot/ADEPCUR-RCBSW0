@@ -76,9 +76,23 @@ Single-owner design, so no locks are needed on service state:
 | `USART1` ISR     | the receive path → pushes bytes to the RX stream |
 | `control` task   | **all** service state: RX decode + dispatch, the control loops (`tick`), and 1 Hz telemetry |
 | `tx` task        | the transmit path → drains the TX stream to USART1 |
+| `hb` task        | the onboard LED (PC13): the heartbeat/liveness indicator |
 
 Data crosses task boundaries only through FreeRTOS stream buffers (RX and TX),
-never through shared mutable state.
+never through shared mutable state. The one cross-task variable is the LED mode:
+a single volatile word set by the control task (on `TC_LED`) and read by the
+heartbeat task, which is the LED GPIO's sole writer.
+
+## Liveness (LED)
+
+PC13 blinks at ~2 Hz by default, driven by the lowest-priority `hb` task:
+
+- **Blinking** → the clock came up and the scheduler is running (a HardFault in
+  clock/startup/`vTaskStartScheduler()` leaves it dark). This is the primary
+  bring-up signal when flashing over USB with no SWD debugger.
+- `TC_LED` forces the LED solid on/off, overriding the heartbeat — so the blink
+  visibly stopping also confirms the uplink is working. Telemetry still reports
+  the logical (commanded) LED state as 0/1.
 
 ## Safety
 

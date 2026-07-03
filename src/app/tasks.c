@@ -8,6 +8,7 @@
 #include "app/motion_service.h"
 #include "app/sys_service.h"
 #include "board/config.h"
+#include "drivers/led.h"
 #include "drivers/uart.h"
 #include "rover_core/downlink.h"
 #include "rover_core/registry.h"
@@ -16,10 +17,14 @@
 #define RX_STREAM_BYTES 256
 #define TX_STREAM_BYTES 256
 
-#define CONTROL_TASK_STACK 512  /* words */
-#define TX_TASK_STACK      256
-#define CONTROL_TASK_PRIO  3
-#define TX_TASK_PRIO       2
+#define CONTROL_TASK_STACK   512  /* words */
+#define TX_TASK_STACK        256
+#define HEARTBEAT_TASK_STACK 128
+#define CONTROL_TASK_PRIO    3
+#define TX_TASK_PRIO         2
+#define HEARTBEAT_TASK_PRIO  1    /* lowest: liveness must not starve real work */
+
+#define HEARTBEAT_PERIOD_MS  250  /* toggle every 250 ms -> ~2 Hz blink */
 
 static StreamBufferHandle_t s_rx_stream;
 static StreamBufferHandle_t s_tx_stream;
@@ -60,6 +65,18 @@ static void control_task(void *arg)
     }
 }
 
+/* Liveness indicator: blink PC13 (unless TC_LED forced it solid). If this LED
+ * is blinking, the clock came up and the scheduler is running. */
+static void heartbeat_task(void *arg)
+{
+    (void)arg;
+    const TickType_t period = pdMS_TO_TICKS(HEARTBEAT_PERIOD_MS);
+    for (;;) {
+        led_service_tick();
+        vTaskDelay(period);
+    }
+}
+
 /* Owns the transmit path: drain the TX stream buffer into USART1. */
 static void tx_task(void *arg)
 {
@@ -93,6 +110,7 @@ void app_run(void)
 
     xTaskCreate(control_task, "control", CONTROL_TASK_STACK, NULL, CONTROL_TASK_PRIO, NULL);
     xTaskCreate(tx_task, "tx", TX_TASK_STACK, NULL, TX_TASK_PRIO, NULL);
+    xTaskCreate(heartbeat_task, "hb", HEARTBEAT_TASK_STACK, NULL, HEARTBEAT_TASK_PRIO, NULL);
 
     vTaskStartScheduler();
 

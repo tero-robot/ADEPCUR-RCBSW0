@@ -56,16 +56,16 @@ flash/RAM al terminar.
 
 ### Flashear
 
-Con ST-Link:
-
-```bash
-st-flash --reset write build/rover-firmware.bin 0x08000000
-```
-
 Con USB DFU (poné la placa en modo DFU: BOOT0 a 3V3 y reset):
 
 ```bash
 dfu-util -a 0 -s 0x08000000:leave -D build/rover-firmware.bin
+```
+
+Con ST-Link:
+
+```bash
+st-flash --reset write build/rover-firmware.bin 0x08000000
 ```
 
 ## Correr los tests (en la PC)

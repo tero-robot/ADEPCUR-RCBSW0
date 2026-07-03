@@ -26,3 +26,28 @@ void led_toggle(void)
 {
     GPIOC->ODR ^= (1u << LED_PIN);
 }
+
+/* Mode is written by the control task (via TC_LED) and read by the heartbeat
+ * task. A single aligned word: plain volatile access is atomic on Cortex-M. */
+static volatile led_mode_t s_mode = LED_MODE_HEARTBEAT;
+
+void led_set_mode(led_mode_t mode)
+{
+    s_mode = mode;
+}
+
+void led_service_tick(void)
+{
+    switch (s_mode) {
+    case LED_MODE_ON:
+        led_set(true);
+        break;
+    case LED_MODE_OFF:
+        led_set(false);
+        break;
+    case LED_MODE_HEARTBEAT:
+    default:
+        led_toggle();
+        break;
+    }
+}

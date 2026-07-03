@@ -15,7 +15,8 @@ static void sys_init(service_t *self)
 {
     (void)self;
     s_state.led = 0;
-    led_set(false);
+    /* Leave the LED in its default HEARTBEAT mode so it blinks until a TC_LED
+     * command explicitly forces it on/off. */
 }
 
 static int sys_on_command(service_t *self, const command_t *cmd, uint32_t now_ms)
@@ -30,7 +31,8 @@ static int sys_on_command(service_t *self, const command_t *cmd, uint32_t now_ms
         return ROVER_ERR_ARGS;
     }
     s_state.led = state ? 1u : 0u;
-    led_set(s_state.led != 0);
+    /* Override the heartbeat: force the LED solid to match the command. */
+    led_set_mode(s_state.led ? LED_MODE_ON : LED_MODE_OFF);
     return ROVER_OK;
 }
 
