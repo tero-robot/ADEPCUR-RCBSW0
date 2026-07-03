@@ -3,15 +3,19 @@
 /build-*/
 /cmake-build-*/
 
+# FetchContent output (fetched third-party sources: FreeRTOS, CMSIS, TinyUSB)
+/_deps/
+
 # CMake artefacts
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
 *.cmake.stamp
 
-# Firmware outputs
-*.elf
-*.bin
+# Firmware build intermediates.
+# The flashable .elf/.bin are intentionally NOT ignored: since there's no CI yet,
+# the latest binary is committed under dist/ so non-programmers can download and
+# flash it (see dist/README.md). Only the throwaway intermediates are ignored.
 *.hex
 *.map
 *.o
