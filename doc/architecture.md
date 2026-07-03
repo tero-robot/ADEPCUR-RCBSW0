@@ -1,0 +1,96 @@
+# Firmware architecture
+
+## Goals
+
+From the spec: a modular, **service-oriented** firmware where new capabilities
+(wheel odometry + PID, IMU + Madgwick, battery monitor, …) can be added as
+self-contained units, and where the **uplink** (received commands) is cleanly
+separated from the **downlink** (published telemetry) so services never deal
+with frame validation or transmit arbitration.
+
+## Layers
+
+```
+            ┌──────────────────────────────────────────────────────────┐
+ hardware   │  drivers/  led · motor (L298N) · uart (USART1 + ISR)      │
+independent │  board/    clock tree, pin map (config.h)                 │
+   ▲        ├──────────────────────────────────────────────────────────┤
+   │  app/  │  services (sys, motion) · link_uart · FreeRTOS tasks      │
+   │        ├──────────────────────────────────────────────────────────┤
+   │ core   │  lib/rover_core  (NO HAL, NO RTOS — unit-tested on host)  │
+   │        │  frame · crc8 · command · telemetry · registry ·          │
+   │        │  uplink · downlink · motion_control · service · link      │
+   └────────┴──────────────────────────────────────────────────────────┘
+```
+
+`lib/rover_core` is portable C11 with **no** hardware or RTOS dependency, so the
+protocol codec, the service framework and the motion logic are compiled and
+unit-tested on a PC (`tests/`, run with `ctest`). The `src/` layer is the thin,
+target-specific part: register-level drivers and the FreeRTOS glue.
+
+## Uplink / downlink split
+
+```
+ RX ISR ─▶ rx stream ─▶ frame_decoder ─▶ command_decode ─▶ registry_dispatch ─▶ service.on_command
+                                                                     │ sets last_status
+ service.publish ◀─ registry_publish_all ◀─ downlink_publish (1 Hz) ─▶ frame_encode ─▶ tx stream ─▶ UART
+```
+
+- **Uplink** (`uplink.c`): bytes → `frame_decoder` (validates sync/len/CRC/term)
+  → `command_decode` → `registry_dispatch`. It owns `LAST_CMD_STATUS`.
+- **Downlink** (`downlink.c`): writes the housekeeping fields (OBT, status),
+  then calls each service's `publish()` to append its own fields, then frames
+  and sends. Services never touch the UART.
+
+## Service model
+
+A service (`rover_core/service.h`) implements up to four optional hooks:
+
+| hook          | when                       | may touch |
+|---------------|----------------------------|-----------|
+| `init`        | at startup                 | its own state, drivers |
+| `tick`        | every control period       | its own state, drivers |
+| `on_command`  | on a matching telecommand  | its own state, drivers |
+| `publish`     | when telemetry is built    | the telemetry writer   |
+
+`on_command` returns a status code, or `ROVER_NOT_HANDLED` so the registry keeps
+looking. The first service to claim a command wins.
+
+### Adding a service (example: battery monitor)
+
+1. Create `src/app/battery_service.c` implementing the hooks (read ADC in
+   `tick`, append voltage in `publish`, maybe handle a calibration command).
+2. If it has non-trivial hardware-independent logic, put that in
+   `lib/rover_core/…` and unit-test it (as `motion_control` does).
+3. Register it in `src/app/tasks.c` (`s_services[]`) and grow the array.
+4. Document its telemetry fields in `doc/protocol.md` and bump the version.
+
+No other code changes — the registry fans out to it automatically.
+
+## Concurrency (FreeRTOS)
+
+Single-owner design, so no locks are needed on service state:
+
+| owner            | owns                                             |
+|------------------|--------------------------------------------------|
+| `USART1` ISR     | the receive path → pushes bytes to the RX stream |
+| `control` task   | **all** service state: RX decode + dispatch, the control loops (`tick`), and 1 Hz telemetry |
+| `tx` task        | the transmit path → drains the TX stream to USART1 |
+
+Data crosses task boundaries only through FreeRTOS stream buffers (RX and TX),
+never through shared mutable state.
+
+## Safety
+
+- Throttle is applied only while **armed**; outputs read 0 when disarmed.
+- **Comms-loss failsafe**: if no `SET_THROTTLE` arrives within
+  `MOTION_FAILSAFE_MS` while armed, the motors coast (the rover stays armed so a
+  fresh command resumes instantly). Implemented and unit-tested in
+  `motion_control`.
+
+## Dev vs production link
+
+The command/telemetry link is `USART1` (PA9/PA10) in both cases — during
+development you wire those pins to a USB-TTL adapter; in production they go to
+the ESP32 bridge. The transport is abstracted behind `rover_core/link.h`, so a
+native USB-CDC backend can be added later without touching any core code.

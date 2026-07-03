@@ -1,0 +1,5 @@
+# Ground-control tooling dependencies.
+# pyserial is only needed to talk to real hardware (not for --simulate).
+# matplotlib is optional: without it, plots fall back to dependency-free SVG.
+pyserial>=3.5
+matplotlib>=3.5

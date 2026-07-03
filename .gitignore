@@ -1,0 +1,29 @@
+# Build directories
+/build/
+/build-*/
+/cmake-build-*/
+
+# CMake artefacts
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.cmake.stamp
+
+# Firmware outputs
+*.elf
+*.bin
+*.hex
+*.map
+*.o
+*.a
+
+# Python (ground control)
+__pycache__/
+*.pyc
+groundcontrol/reports/
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store

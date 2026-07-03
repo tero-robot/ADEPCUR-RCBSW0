@@ -1,0 +1,102 @@
+#include "app/tasks.h"
+
+#include "FreeRTOS.h"
+#include "stream_buffer.h"
+#include "task.h"
+
+#include "app/link_uart.h"
+#include "app/motion_service.h"
+#include "app/sys_service.h"
+#include "board/config.h"
+#include "drivers/uart.h"
+#include "rover_core/downlink.h"
+#include "rover_core/registry.h"
+#include "rover_core/uplink.h"
+
+#define RX_STREAM_BYTES 256
+#define TX_STREAM_BYTES 256
+
+#define CONTROL_TASK_STACK 512  /* words */
+#define TX_TASK_STACK      256
+#define CONTROL_TASK_PRIO  3
+#define TX_TASK_PRIO       2
+
+static StreamBufferHandle_t s_rx_stream;
+static StreamBufferHandle_t s_tx_stream;
+
+static registry_t s_registry;
+static uplink_t   s_uplink;
+static downlink_t s_downlink;
+static link_t     s_link;
+static service_t *s_services[2];
+
+static uint32_t now_ms(void)
+{
+    return (uint32_t)xTaskGetTickCount() * (uint32_t)portTICK_PERIOD_MS;
+}
+
+/* Owns all service state: RX decode/dispatch, control loops, telemetry. */
+static void control_task(void *arg)
+{
+    (void)arg;
+    const TickType_t block = pdMS_TO_TICKS(CONTROL_TICK_MS);
+    uint32_t last_tlm = 0;
+    uint8_t buf[64];
+
+    for (;;) {
+        size_t n = xStreamBufferReceive(s_rx_stream, buf, sizeof buf, block);
+        uint32_t now = now_ms();
+
+        for (size_t i = 0; i < n; i++) {
+            uplink_feed(&s_uplink, buf[i], now);
+        }
+
+        registry_tick_all(&s_registry, now);
+
+        if ((now - last_tlm) >= TELEMETRY_PERIOD_MS) {
+            downlink_publish(&s_downlink, now);
+            last_tlm = now;
+        }
+    }
+}
+
+/* Owns the transmit path: drain the TX stream buffer into USART1. */
+static void tx_task(void *arg)
+{
+    (void)arg;
+    uint8_t buf[64];
+    for (;;) {
+        size_t n = xStreamBufferReceive(s_tx_stream, buf, sizeof buf, portMAX_DELAY);
+        if (n > 0) {
+            uart_write(buf, n);
+        }
+    }
+}
+
+void app_run(void)
+{
+    s_rx_stream = xStreamBufferCreate(RX_STREAM_BYTES, 1);
+    s_tx_stream = xStreamBufferCreate(TX_STREAM_BYTES, 1);
+    configASSERT(s_rx_stream != NULL);
+    configASSERT(s_tx_stream != NULL);
+
+    uart_init(s_rx_stream);
+
+    s_services[0] = sys_service();     /* registration order defines the */
+    s_services[1] = motion_service();  /* TM_STATE field order            */
+    registry_init(&s_registry, s_services, 2);
+    registry_init_all(&s_registry);
+
+    uplink_init(&s_uplink, &s_registry);
+    s_link = link_uart_make(s_tx_stream);
+    downlink_init(&s_downlink, &s_registry, &s_uplink, &s_link);
+
+    xTaskCreate(control_task, "control", CONTROL_TASK_STACK, NULL, CONTROL_TASK_PRIO, NULL);
+    xTaskCreate(tx_task, "tx", TX_TASK_STACK, NULL, TX_TASK_PRIO, NULL);
+
+    vTaskStartScheduler();
+
+    for (;;) {
+        /* only reached if the scheduler could not be started */
+    }
+}
