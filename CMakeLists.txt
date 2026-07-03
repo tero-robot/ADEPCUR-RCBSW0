@@ -22,6 +22,10 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(MCU_DEFINE STM32F411xE)
 set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/linker/STM32F411CEUx_FLASH.ld)
 
+# Comms backend: OFF = USART1 (needs soldered PA9/PA10 + USB-TTL adapter),
+# ON = native USB-CDC over the flashing cable (/dev/ttyACM*, via TinyUSB).
+option(USE_USB_CDC "Use native USB-CDC (TinyUSB) for comms instead of USART1" OFF)
+
 # --- Pinned third-party dependencies (fetched on first configure) ----------
 include(FetchContent)
 
@@ -61,6 +65,27 @@ set(CMSIS_INCLUDE
 set(STARTUP_SRC  ${cmsis_device_f4_SOURCE_DIR}/Source/Templates/gcc/startup_stm32f411xe.s)
 set(SYSTEM_SRC   ${cmsis_device_f4_SOURCE_DIR}/Source/Templates/system_stm32f4xx.c)
 
+# --- Optional native USB-CDC backend (TinyUSB, OTG-FS / dwc2) ---------------
+set(TINYUSB_SRC "")
+set(TINYUSB_INCLUDE "")
+if(USE_USB_CDC)
+    FetchContent_Declare(tinyusb
+        GIT_REPOSITORY https://github.com/hathach/tinyusb.git
+        GIT_TAG        0.21.0
+        SOURCE_SUBDIR  no-such-dir
+    )
+    FetchContent_MakeAvailable(tinyusb)
+    set(TINYUSB_INCLUDE ${tinyusb_SOURCE_DIR}/src)
+    set(TINYUSB_SRC
+        ${tinyusb_SOURCE_DIR}/src/tusb.c
+        ${tinyusb_SOURCE_DIR}/src/common/tusb_fifo.c
+        ${tinyusb_SOURCE_DIR}/src/device/usbd.c
+        ${tinyusb_SOURCE_DIR}/src/class/cdc/cdc_device.c
+        ${tinyusb_SOURCE_DIR}/src/portable/synopsys/dwc2/dcd_dwc2.c
+        ${tinyusb_SOURCE_DIR}/src/portable/synopsys/dwc2/dwc2_common.c
+    )
+endif()
+
 # FreeRTOSConfig.h includes CMSIS device headers (for the priority macros), so
 # the config interface needs them on its include path too.
 target_include_directories(freertos_config INTERFACE ${CMSIS_INCLUDE})
@@ -77,6 +102,7 @@ add_executable(rover-firmware
     ${CORE_SRC}
     ${SYSTEM_SRC}
     ${STARTUP_SRC}
+    ${TINYUSB_SRC}
 )
 
 target_include_directories(rover-firmware PRIVATE
@@ -84,9 +110,13 @@ target_include_directories(rover-firmware PRIVATE
     ${CMAKE_SOURCE_DIR}/src/config
     ${CMAKE_SOURCE_DIR}/lib/rover_core/include
     ${CMSIS_INCLUDE}
+    ${TINYUSB_INCLUDE}
 )
 
 target_compile_definitions(rover-firmware PRIVATE ${MCU_DEFINE} HSE_VALUE=25000000)
+if(USE_USB_CDC)
+    target_compile_definitions(rover-firmware PRIVATE USE_USB_CDC)
+endif()
 
 target_compile_options(rover-firmware PRIVATE
     -Wall -Wextra
@@ -113,4 +143,15 @@ add_custom_command(TARGET rover-firmware POST_BUILD
     COMMAND ${CMAKE_OBJCOPY} -O binary $<TARGET_FILE:rover-firmware> ${CMAKE_BINARY_DIR}/rover-firmware.bin
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:rover-firmware>
     COMMENT "Generating .hex/.bin and size report"
+)
+
+# --- Release: publish the flashable artifacts into dist/ (tracked in git) ----
+# Run intentionally when cutting a release:  cmake --build build --target dist
+# so a non-programmer can grab dist/rover-firmware.bin and flash it.
+add_custom_target(dist
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/dist
+    COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:rover-firmware> ${CMAKE_SOURCE_DIR}/dist/rover-firmware.elf
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_BINARY_DIR}/rover-firmware.bin ${CMAKE_SOURCE_DIR}/dist/rover-firmware.bin
+    DEPENDS rover-firmware
+    COMMENT "Publishing flashable artifacts to dist/"
 )

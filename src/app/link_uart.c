@@ -3,7 +3,14 @@
 static void link_uart_write(void *ctx, const uint8_t *data, size_t len)
 {
     StreamBufferHandle_t tx = (StreamBufferHandle_t)ctx;
-    xStreamBufferSend(tx, data, len, portMAX_DELAY);
+    /* Whole-frame-or-drop, never blocking. If the consumer (UART TX task or USB
+     * task) is absent or slow and the buffer can't hold the whole frame, drop
+     * it rather than block the control loop (which also runs the motor
+     * failsafe) or write a partial/corrupt frame. Telemetry is periodic, so a
+     * dropped frame is harmless. */
+    if (xStreamBufferSpacesAvailable(tx) >= len) {
+        xStreamBufferSend(tx, data, len, 0);
+    }
 }
 
 static int link_uart_read(void *ctx)

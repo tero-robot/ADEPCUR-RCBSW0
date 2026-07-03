@@ -1,5 +1,7 @@
 #ifdef USE_USB_CDC
 
+#include <string.h>
+
 #include "tusb.h"
 
 /**

@@ -10,6 +10,7 @@
 #include "board/config.h"
 #include "drivers/led.h"
 #include "drivers/uart.h"
+#include "drivers/usb_cdc.h"
 #include "rover_core/downlink.h"
 #include "rover_core/registry.h"
 #include "rover_core/uplink.h"
@@ -20,9 +21,11 @@
 #define CONTROL_TASK_STACK   512  /* words */
 #define TX_TASK_STACK        256
 #define HEARTBEAT_TASK_STACK 128
+#define USB_TASK_STACK       512
 #define CONTROL_TASK_PRIO    3
 #define TX_TASK_PRIO         2
 #define HEARTBEAT_TASK_PRIO  1    /* lowest: liveness must not starve real work */
+#define USB_TASK_PRIO        3
 
 #define HEARTBEAT_PERIOD_MS  250  /* toggle every 250 ms -> ~2 Hz blink */
 
@@ -77,6 +80,7 @@ static void heartbeat_task(void *arg)
     }
 }
 
+#ifndef USE_USB_CDC
 /* Owns the transmit path: drain the TX stream buffer into USART1. */
 static void tx_task(void *arg)
 {
@@ -89,6 +93,7 @@ static void tx_task(void *arg)
         }
     }
 }
+#endif /* !USE_USB_CDC */
 
 void app_run(void)
 {
@@ -97,7 +102,9 @@ void app_run(void)
     configASSERT(s_rx_stream != NULL);
     configASSERT(s_tx_stream != NULL);
 
+#ifndef USE_USB_CDC
     uart_init(s_rx_stream);
+#endif
 
     s_services[0] = sys_service();     /* registration order defines the */
     s_services[1] = motion_service();  /* TM_STATE field order            */
@@ -109,8 +116,13 @@ void app_run(void)
     downlink_init(&s_downlink, &s_registry, &s_uplink, &s_link);
 
     xTaskCreate(control_task, "control", CONTROL_TASK_STACK, NULL, CONTROL_TASK_PRIO, NULL);
-    xTaskCreate(tx_task, "tx", TX_TASK_STACK, NULL, TX_TASK_PRIO, NULL);
     xTaskCreate(heartbeat_task, "hb", HEARTBEAT_TASK_STACK, NULL, HEARTBEAT_TASK_PRIO, NULL);
+#ifdef USE_USB_CDC
+    usb_cdc_set_streams(s_rx_stream, s_tx_stream);
+    xTaskCreate(usb_cdc_task, "usb", USB_TASK_STACK, NULL, USB_TASK_PRIO, NULL);
+#else
+    xTaskCreate(tx_task, "tx", TX_TASK_STACK, NULL, TX_TASK_PRIO, NULL);
+#endif
 
     vTaskStartScheduler();
 

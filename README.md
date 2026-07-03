@@ -25,9 +25,10 @@ los dos pares de motores a través de un **L298N**.
 lib/rover_core/   Núcleo independiente de hardware/RTOS (C11 puro, testeable en PC)
 src/              Firmware del target: drivers a registro + FreeRTOS
   board/          reloj (96 MHz) y mapa de pines (config.h)
-  drivers/        led, motor (L298N), uart (USART1 + ISR)
+  drivers/        led, motor (L298N), uart (USART1), usb_cdc (TinyUSB)
   app/            servicios (sys, motion) + tareas de FreeRTOS
-  config/         FreeRTOSConfig.h
+  config/         FreeRTOSConfig.h y tusb_config.h
+  usb/            descriptores USB-CDC
 tests/            Tests unitarios del núcleo (se corren en la PC, no en el MCU)
 cmake/            Toolchain arm-none-eabi
 linker/           Linker script del STM32F411CE
@@ -43,27 +44,68 @@ doc/              Arquitectura y protocolo
 
 ## Compilar el firmware
 
+El transporte de comandos/telemetría se elige al compilar. Para desarrollo el
+recomendado es **USB-CDC nativo**: usa el **mismo cable USB del flasheo**, no
+requiere soldar nada y aparece como `/dev/ttyACM*`.
+
 ```bash
+# USB-CDC (recomendado para desarrollo) -> /dev/ttyACM0
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DUSE_USB_CDC=ON
+cmake --build build
+```
+
+> El backend USB-CDC (TinyUSB, se baja solo con FetchContent) está implementado
+> pero **todavía no se probó en hardware**. El host debe abrir el puerto con DTR
+> (pyserial, y por ende el asistente de `groundcontrol/`, lo hace por defecto).
+
+Alternativa: **USART1** (el default si omitís el flag). Requiere soldar
+`PA9/PA10` + un adaptador USB-TTL y aparece como `/dev/ttyUSB*`; en producción
+esos pines van al ESP32.
+
+```bash
+# USART1 (adaptador USB-TTL) -> /dev/ttyUSB0
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake
 cmake --build build
 ```
 
-Genera `build/rover-firmware.elf`, `.bin` y `.hex`, y muestra el uso de
-flash/RAM al terminar.
+Cualquiera de los dos genera `build/rover-firmware.elf`, `.bin` y `.hex`, y
+muestra el uso de flash/RAM al terminar.
 
-### Flashear
+### Flashear (USB DFU, sin programador externo)
 
-Con USB DFU (poné la placa en modo DFU: BOOT0 a 3V3 y reset):
+Poné la placa en modo DFU (mantené **BOOT0**, tocá **NRST**, soltá **BOOT0**) y:
 
 ```bash
 dfu-util -a 0 -s 0x08000000:leave -D build/rover-firmware.bin
 ```
 
-Con ST-Link:
+Alternativa con ST-Link (además habilita debug por SWD):
 
 ```bash
 st-flash --reset write build/rover-firmware.bin 0x08000000
 ```
+
+### Verificar el enlace USB-CDC
+
+Después de flashear el build con `-DUSE_USB_CDC=ON`, en `dmesg` debería aparecer
+el puerto CDC (en lugar de los errores de enumeración `error -71` que da un
+firmware sin stack USB):
+
+```
+usb X-Y: New USB device found, idVendor=cafe, idProduct=4001
+usb X-Y: Product: ROVER STM32F411 CDC
+cdc_acm X-Y:1.0: ttyACM0: USB ACM device
+```
+
+El **LED (PC13)** es el indicador de vida, independiente del enlace:
+
+- **Parpadea a ~2 Hz** → arrancaron el reloj, el startup y el scheduler de
+  FreeRTOS. Si además no llega telemetría, el problema está en el enlace, no en
+  el firmware.
+- **Apagado o congelado** → hubo un fault en el arranque (reloj / startup / USB);
+  es el punto por donde empezar a debuggear (acá un ST-Link vale oro).
+- Con el enlace andando, mandar `LED_ON` corta el parpadeo y lo deja fijo:
+  confirma que el uplink funciona de punta a punta.
 
 ## Correr los tests (en la PC)
 
@@ -81,8 +123,10 @@ saturación, failsafe) y el pipeline completo uplink → dispatch → downlink.
 
 ## Uso durante el desarrollo
 
-1. Conectá `PA9 (TX)` y `PA10 (RX)` del STM32 a un adaptador USB-TTL (crossover:
-   TX↔RX), a **115200 8N1**. En producción esos mismos pines van al ESP32.
+1. Conectá el enlace serie: lo más simple es compilar con `-DUSE_USB_CDC=ON` y
+   usar el **mismo cable USB del flasheo** (`/dev/ttyACM*`), sin soldar nada.
+   Alternativa: `PA9 (TX)`/`PA10 (RX)` a un adaptador USB-TTL (crossover TX↔RX,
+   **115200 8N1**, `/dev/ttyUSB*`). En producción los pines de USART1 van al ESP32.
 2. Enviá telecomandos y leé la telemetría con las herramientas de
    `simpleprotocol` (o cualquier script que arme los frames de
    [`doc/protocol.md`](./doc/protocol.md)).
@@ -95,18 +139,33 @@ En [`groundcontrol/`](./groundcontrol/) hay una herramienta en Python que se
 conecta por serie, corre una **secuencia de prueba** y genera un **reporte +
 CSV + gráficos**. Verifica todo desde la telemetría (LED, ARM, throttle), así
 que **no hace falta el L298N ni las ruedas**: alcanza con la placa alimentada y
-la UART conectada.
+el enlace (USB-CDC o UART) conectado.
 
 ```bash
 cd groundcontrol
 python3 test_sequence.py --simulate                 # sin hardware (rover simulado)
-python3 test_sequence.py --port /dev/ttyUSB0        # contra la placa real
+python3 test_sequence.py --port /dev/ttyACM0        # placa real por USB-CDC
+python3 test_sequence.py --port /dev/ttyUSB0        # placa real por USB-TTL (USART1)
 ```
 
 La prueba estrella es una rampa de throttle de −1 a +1 que confirma que la
 telemetría sigue al comando: es el mismo banco que vamos a reusar para validar
 el PID de velocidad contra los tacómetros. Detalles en
 [`groundcontrol/README.md`](./groundcontrol/README.md).
+
+## Documentación
+
+- [`doc/ICD.md`](./doc/ICD.md) — **Documento de Interfaz**: protocolo TC/TM,
+  referencia de telecomandos y telemetría, y tutorial para agregar servicios.
+- [`doc/architecture.md`](./doc/architecture.md) — arquitectura del firmware.
+- [`doc/protocol.md`](./doc/protocol.md) — referencia rápida del protocolo (inglés).
+
+Generar el ICD en PDF (requiere `pandoc` + un motor LaTeX como `pdflatex`):
+
+```bash
+make -C doc                 # genera doc/ROVER-ICD-v1.0.pdf
+make -C doc VERSION=1.1     # otra versión / motor: PDF_ENGINE=xelatex
+```
 
 ## Configuración
 
@@ -117,13 +176,14 @@ frecuencia de PWM, ventana del failsafe y cadencias de las tareas.
 ## Estado
 
 - ✅ Núcleo (`lib/rover_core`) implementado y **verificado con tests** en PC.
-- ✅ Capa target (FreeRTOS + drivers a registro) implementada.
-- ⚠️ La capa target todavía **no se compiló/flasheó en hardware** desde este
-  entorno (falta toolchain ARM acá). Falta el primer `build` + prueba en la
-  placa; ver notas en `doc/architecture.md`.
+- ✅ Capa target (FreeRTOS + drivers a registro): **compila, flashea y arranca en
+  la placa** (LED heartbeat confirmado).
+- ⚠️ Falta validar el enlace de comunicación en hardware: el backend USART1
+  necesita soldar pines + adaptador; el backend USB-CDC (`-DUSE_USB_CDC=ON`) está
+  implementado pero **sin probar en hardware** todavía.
 
 ## Próximos pasos sugeridos
 
+- Validar el enlace por USB-CDC en hardware (`/dev/ttyACM0`).
 - Servicio de batería (ADC) y de odometría (tacómetros) + PID de velocidad.
-- Backend de link por USB-CDC nativo (liberar la UART para el ESP32).
 - Watchdog independiente (IWDG) además del failsafe de comunicaciones.

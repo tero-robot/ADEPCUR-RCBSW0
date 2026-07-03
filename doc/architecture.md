@@ -102,9 +102,19 @@ PC13 blinks at ~2 Hz by default, driven by the lowest-priority `hb` task:
   fresh command resumes instantly). Implemented and unit-tested in
   `motion_control`.
 
-## Dev vs production link
+## Comms backends (build-time)
 
-The command/telemetry link is `USART1` (PA9/PA10) in both cases — during
-development you wire those pins to a USB-TTL adapter; in production they go to
-the ESP32 bridge. The transport is abstracted behind `rover_core/link.h`, so a
-native USB-CDC backend can be added later without touching any core code.
+The transport is abstracted behind `rover_core/link.h`, and the app writes
+telemetry into a stream buffer regardless of backend. Two backends exist,
+selected with the `USE_USB_CDC` CMake option:
+
+| build | RX path | TX path | appears as |
+|-------|---------|---------|------------|
+| `USE_USB_CDC=OFF` (default) | `USART1` ISR → RX stream | `tx` task → `USART1` | `/dev/ttyUSB*` (USB-TTL) or the ESP32 bridge |
+| `USE_USB_CDC=ON` | `usb` task (TinyUSB CDC) → RX stream | `usb` task ← TX stream | `/dev/ttyACM*` (native USB, no soldering) |
+
+Only the io layer changes: the `control` task, the services, the protocol and
+the link are identical either way. The USB backend is TinyUSB on the OTG-FS
+(dwc2) controller; our board glue just enables the OTG clock, routes PA11/PA12
+to AF10 and sets the IRQ priority — the 48 MHz USB clock is already produced by
+the PLL (`PLLQ=4`). In production, USART1 goes to the ESP32 bridge.
