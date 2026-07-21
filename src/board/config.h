@@ -13,7 +13,7 @@
  *   Comms UART     USART1  TX=PA9, RX=PA10  (to ESP32 bridge / USB-TTL)
  *   Motors (L298N)
  *     Left  pair   ENA=PA0 (TIM2_CH1)  IN1=PB0  IN2=PB1
- *     Right pair   ENB=PA7 (TIM3_CH2)  IN3=PB10 IN4=PB11
+ *     Right pair   ENB=PA7 (TIM3_CH2)  IN3=PB10 IN4=PB2
  */
 
 /* ---- Clock tree -------------------------------------------------------- */

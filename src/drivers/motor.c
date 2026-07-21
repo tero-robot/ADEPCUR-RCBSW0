@@ -7,7 +7,7 @@
 #define IN1_PIN 0u   /* left  */
 #define IN2_PIN 1u
 #define IN3_PIN 10u  /* right */
-#define IN4_PIN 11u
+#define IN4_PIN 2u
 
 static uint32_t duty_from_throttle(float throttle)
 {
