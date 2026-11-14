@@ -21,11 +21,23 @@
  */
 
 /* ---- Clock tree -------------------------------------------------------- */
+#if defined(BOARD_BLUEPILL)
+/* Blue Pill (STM32F103C8 / CKS32F103C8): 8 MHz HSE -> 72 MHz, or 64 MHz from
+ * the internal oscillator if the crystal does not start (see board_f103.c).
+ * Same pins as the Blackpill: LED PC13, USART1 PA9/PA10, USART2 PA2/PA3. */
+#include <stdint.h>
+extern uint32_t g_apb1_hz;                /* set by board_clock_init()   */
+extern uint32_t g_apb2_hz;
+#define HSE_FREQ_HZ        8000000u
+#define APB1_CLK_HZ        g_apb1_hz      /* USART2 lives on APB1         */
+#define APB2_CLK_HZ        g_apb2_hz      /* USART1 lives on APB2         */
+#else
 #define HSE_FREQ_HZ        25000000u   /* Blackpill crystal            */
 #define SYSCLK_HZ          96000000u   /* PLL output                   */
 #define APB1_TIMER_CLK_HZ  96000000u   /* APB1 /2 -> timers x2         */
 #define APB1_CLK_HZ        48000000u   /* USART2 lives on APB1         */
 #define APB2_CLK_HZ        96000000u   /* USART1 lives on APB2         */
+#endif
 
 /* ---- Comms link -------------------------------------------------------- */
 #define UART_BAUD          115200u

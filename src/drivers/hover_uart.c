@@ -3,7 +3,8 @@
 #include "task.h"
 
 #include "board/config.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
+#include "board/pins.h"
 
 static StreamBufferHandle_t s_rx_stream;
 static StreamBufferHandle_t s_tx_stream;
@@ -13,6 +14,16 @@ void hover_uart_init(StreamBufferHandle_t rx_stream, StreamBufferHandle_t tx_str
     s_rx_stream = rx_stream;
     s_tx_stream = tx_stream;
 
+#if defined(BOARD_BLUEPILL)
+    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_AFIOEN;
+    RCC->APB1ENR |= RCC_APB1ENR_USART2EN;
+    (void)RCC->APB1ENR;
+    /* PA2 (TX) alternate push-pull; PA3 (RX) input with pull-up, so an unplugged
+     * cable idles high (= UART idle) instead of producing garbage bytes. */
+    pin_cfg(GPIOA, 2, PIN_AF_PP);
+    GPIOA->BSRR = (1u << 3);
+    pin_cfg(GPIOA, 3, PIN_IN_PULL);
+#else
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
     RCC->APB1ENR |= RCC_APB1ENR_USART2EN;
 
@@ -24,6 +35,7 @@ void hover_uart_init(StreamBufferHandle_t rx_stream, StreamBufferHandle_t tx_str
     /* Pull-up on RX: an unplugged cable idles high (= UART idle) instead of
      * floating and producing garbage bytes. */
     GPIOA->PUPDR = (GPIOA->PUPDR & ~(3u << (3 * 2))) | (1u << (3 * 2));
+#endif
 
     /* Baud rate (oversampling by 16): BRR = fCK / baud. */
     USART2->BRR = (APB1_CLK_HZ + (HOVER_UART_BAUD / 2u)) / HOVER_UART_BAUD;

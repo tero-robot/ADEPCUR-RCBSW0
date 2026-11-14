@@ -1,7 +1,8 @@
 #include "drivers/uart.h"
 
 #include "board/config.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
+#include "board/pins.h"
 
 static StreamBufferHandle_t s_rx_stream;
 
@@ -9,6 +10,14 @@ void uart_init(StreamBufferHandle_t rx_stream)
 {
     s_rx_stream = rx_stream;
 
+#if defined(BOARD_BLUEPILL)
+    RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_AFIOEN | RCC_APB2ENR_USART1EN;
+    (void)RCC->APB2ENR;
+    /* PA9 (TX) alternate push-pull, PA10 (RX) input with pull-up. */
+    pin_cfg(GPIOA, 9, PIN_AF_PP);
+    GPIOA->BSRR = (1u << 10);
+    pin_cfg(GPIOA, 10, PIN_IN_PULL);
+#else
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
     RCC->APB2ENR |= RCC_APB2ENR_USART1EN;
 
@@ -17,6 +26,7 @@ void uart_init(StreamBufferHandle_t rx_stream)
                    (2u << (9 * 2)) | (2u << (10 * 2));
     GPIOA->AFR[1] = (GPIOA->AFR[1] & ~((0xFu << ((9 - 8) * 4)) | (0xFu << ((10 - 8) * 4)))) |
                     (7u << ((9 - 8) * 4)) | (7u << ((10 - 8) * 4));
+#endif
 
     /* Baud rate (oversampling by 16): BRR = fCK / baud. */
     USART1->BRR = (APB2_CLK_HZ + (UART_BAUD / 2u)) / UART_BAUD;

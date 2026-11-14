@@ -1,14 +1,22 @@
 #include "drivers/led.h"
 
-#include "stm32f4xx.h"
+#include "board/mcu.h"
+#include "board/pins.h"
 
-#define LED_PIN 13u  /* PC13 */
+#define LED_PIN 13u  /* PC13, en las dos placas */
 
 void led_init(void)
 {
+#if defined(BOARD_BLUEPILL)
+    RCC->APB2ENR |= RCC_APB2ENR_IOPCEN;
+    (void)RCC->APB2ENR;
+    led_set(false);                       /* nivel antes de pasar a salida */
+    pin_cfg(GPIOC, LED_PIN, PIN_OUT_PP);
+#else
     RCC->AHB1ENR |= RCC_AHB1ENR_GPIOCEN;
     /* general-purpose output, push-pull */
     GPIOC->MODER = (GPIOC->MODER & ~(3u << (LED_PIN * 2))) | (1u << (LED_PIN * 2));
+#endif
     led_set(false);
 }
 

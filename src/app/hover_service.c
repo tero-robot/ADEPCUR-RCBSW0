@@ -3,7 +3,7 @@
 #include "FreeRTOS.h"
 #include "stream_buffer.h"
 #include "task.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
 
 #include "app/motion_service.h"
 #include "board/config.h"

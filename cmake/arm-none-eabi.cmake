@@ -14,8 +14,13 @@ find_program(CMAKE_ASM_COMPILER ${TOOLCHAIN_PREFIX}gcc REQUIRED)
 find_program(CMAKE_OBJCOPY      ${TOOLCHAIN_PREFIX}objcopy REQUIRED)
 find_program(CMAKE_SIZE         ${TOOLCHAIN_PREFIX}size REQUIRED)
 
-# Cortex-M4F with hardware single-precision FPU.
-set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard")
+if(BOARD STREQUAL "bluepill")
+    # STM32F103C8 (Blue Pill): Cortex-M3, no FPU (floats in software).
+    set(CPU_FLAGS "-mcpu=cortex-m3 -mthumb")
+else()
+    # Cortex-M4F with hardware single-precision FPU (Blackpill).
+    set(CPU_FLAGS "-mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard")
+endif()
 
 set(CMAKE_C_FLAGS_INIT   "${CPU_FLAGS}")
 set(CMAKE_CXX_FLAGS_INIT "${CPU_FLAGS}")
