@@ -136,6 +136,22 @@ def cmd_set_throttle(left: float, right: float) -> bytes:
 
 # ---- Telemetry parsing ---------------------------------------------------
 @dataclass
+class HoverTm:
+    """Hoverboard fields appended to TM_STATE by USE_HOVERBOARD builds (fw >= 0.2.0).
+    See doc/hover-link.md. flags/err/speed read 0 while link == 0."""
+    link: int
+    flags: int
+    err_l: int
+    err_r: int
+    speed_l: int      # rpm, + = forward
+    speed_r: int
+    odom_l: int       # cumulative hall ticks (900 per wheel turn)
+    odom_r: int
+    bat_v: float
+    temp_c: float
+
+
+@dataclass
 class TmState:
     obt: int
     status: int
@@ -144,6 +160,7 @@ class TmState:
     failsafe: int
     throttle_l: float
     throttle_r: float
+    hover: HoverTm | None = None  # None on L298N builds / older firmware
 
     @property
     def status_str(self) -> str:
@@ -151,13 +168,21 @@ class TmState:
 
 
 _TM_STRUCT = struct.Struct("<IBBBBhh")  # obt,status,led,arm,fs,thr_l,thr_r (12 bytes)
+_TM_HOVER_STRUCT = struct.Struct("<BBBhhiiHh")  # link,flags,err,spd_l,spd_r,odo_l,odo_r,bat,temp (19 bytes)
 
 
 def parse_tm(payload: bytes) -> TmState | None:
     if len(payload) < 1 + _TM_STRUCT.size or payload[0] != TM_STATE:
         return None
     obt, status, led, arm, fs, l, r = _TM_STRUCT.unpack(payload[1 : 1 + _TM_STRUCT.size])
-    return TmState(obt, status, led, arm, fs, l / THROTTLE_SCALE, r / THROTTLE_SCALE)
+    tm = TmState(obt, status, led, arm, fs, l / THROTTLE_SCALE, r / THROTTLE_SCALE)
+    off = 1 + _TM_STRUCT.size
+    if len(payload) >= off + _TM_HOVER_STRUCT.size:
+        link, flags, err, sl, sr, ol, orr, bat, temp = _TM_HOVER_STRUCT.unpack(
+            payload[off : off + _TM_HOVER_STRUCT.size]
+        )
+        tm.hover = HoverTm(link, flags, err & 0x0F, err >> 4, sl, sr, ol, orr, bat / 100.0, temp / 10.0)
+    return tm
 
 
 def build_tm(obt, status, led, arm, failsafe, throttle_l, throttle_r) -> bytes:

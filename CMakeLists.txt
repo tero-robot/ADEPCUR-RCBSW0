@@ -20,11 +20,23 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 set(MCU_DEFINE STM32F411xE)
-set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/linker/STM32F411CEUx_FLASH.ld)
 
 # Comms backend: OFF = USART1 (needs soldered PA9/PA10 + USB-TTL adapter),
 # ON = native USB-CDC over the flashing cable (/dev/ttyACM*, via TinyUSB).
 option(USE_USB_CDC "Use native USB-CDC (TinyUSB) for comms instead of USART1" OFF)
+
+# Motor backend: ON = hoverboard mainboard (ADEPCUR-HOVER) over USART2 PA2/PA3,
+# OFF = L298N H-bridge driven directly (original chassis).
+option(USE_HOVERBOARD "Drive the hoverboard ESC over USART2 instead of the L298N" ON)
+
+# Bootloader: ON = app linked at 0x08004200, behind ADEPCUR-BOOT (updatable over
+# UART from the ESP32). OFF = standalone app at 0x08000000 (flash via DFU/ST-Link).
+option(USE_BOOTLOADER "Link the app behind the ADEPCUR-BOOT UART bootloader" ON)
+if(USE_BOOTLOADER)
+    set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/linker/STM32F411CEUx_APP.ld)
+else()
+    set(LINKER_SCRIPT ${CMAKE_SOURCE_DIR}/linker/STM32F411CEUx_FLASH.ld)
+endif()
 
 # --- Pinned third-party dependencies (fetched on first configure) ----------
 include(FetchContent)
@@ -96,6 +108,11 @@ file(GLOB CORE_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/lib/rover_core/src/*.c)
 
 # --- Firmware executable ----------------------------------------------------
 file(GLOB_RECURSE APP_SRC CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/src/*.c)
+if(USE_HOVERBOARD)
+    list(FILTER APP_SRC EXCLUDE REGEX "/drivers/motor\.c$")
+else()
+    list(FILTER APP_SRC EXCLUDE REGEX "/(drivers/hover_uart|app/hover_service)\.c$")
+endif()
 
 add_executable(rover-firmware
     ${APP_SRC}
@@ -117,6 +134,12 @@ target_compile_definitions(rover-firmware PRIVATE ${MCU_DEFINE} HSE_VALUE=250000
 if(USE_USB_CDC)
     target_compile_definitions(rover-firmware PRIVATE USE_USB_CDC)
 endif()
+if(USE_HOVERBOARD)
+    target_compile_definitions(rover-firmware PRIVATE USE_HOVERBOARD)
+endif()
+if(USE_BOOTLOADER)
+    target_compile_definitions(rover-firmware PRIVATE USE_BOOTLOADER)
+endif()
 
 target_compile_options(rover-firmware PRIVATE
     -Wall -Wextra
@@ -129,13 +152,14 @@ target_link_libraries(rover-firmware PRIVATE freertos_kernel)
 
 target_link_options(rover-firmware PRIVATE
     -T${LINKER_SCRIPT}
+    -L${CMAKE_SOURCE_DIR}/linker
     --specs=nano.specs
     --specs=nosys.specs
     -Wl,--gc-sections
     -Wl,-Map=${CMAKE_BINARY_DIR}/rover-firmware.map
     -Wl,--print-memory-usage
 )
-set_target_properties(rover-firmware PROPERTIES LINK_DEPENDS ${LINKER_SCRIPT})
+set_target_properties(rover-firmware PROPERTIES LINK_DEPENDS "${LINKER_SCRIPT};${CMAKE_SOURCE_DIR}/linker/STM32F411_sections.ld")
 
 # --- Post-build: .bin / .hex + size report ----------------------------------
 add_custom_command(TARGET rover-firmware POST_BUILD

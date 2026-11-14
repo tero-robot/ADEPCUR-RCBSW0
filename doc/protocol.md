@@ -33,6 +33,7 @@ All multi-byte fields are **little-endian**. `payload[0]` is the opcode.
 | `0x01` | `TC_LED`       | `u8 state`                          | 0 = off, 1 = on (diagnostic LED) |
 | `0x02` | `TC_ARM`       | `u8 state`                          | 0 = disarm, 1 = arm |
 | `0x03` | `TC_SET_THROTTLE` | `i16 left`, `i16 right`          | milli-units, −1000..1000 (= −1.0..1.0) |
+| `0x20` | `TC_BOOT_ENTER`   | `u32 key` = `0xB007ADE0`         | reset into the ADEPCUR-BOOT bootloader (no reply; `USE_BOOTLOADER` builds). See `ADEPCUR-BOOT/doc/protocol.md` |
 
 `TC_SET_THROTTLE` is rejected with `ERR_NOT_ARMED` unless the rover is armed,
 and with `ERR_RANGE` if either value is outside ±1000.
@@ -59,7 +60,7 @@ One `TM_STATE` frame is emitted every second.
 |-------:|------------|
 | `0x80` | `TM_STATE` |
 
-`TM_STATE` payload (13 bytes total, little-endian):
+`TM_STATE` payload (13 bytes, little-endian; 32 with the hoverboard fields below):
 
 | Offset | Size | Field             | Source          |
 |-------:|-----:|-------------------|-----------------|
@@ -71,6 +72,25 @@ One `TM_STATE` frame is emitted every second.
 | 8      | 1    | failsafe (0/1)    | `motion_service`|
 | 9      | 2    | throttle_l (i16)  | `motion_service`|
 | 11     | 2    | throttle_r (i16)  | `motion_service`|
+
+Hoverboard builds (`-DUSE_HOVERBOARD=ON`, the default since 0.2.0) append the
+`hover_service` fields, for a 32-byte payload:
+
+| Offset | Size | Field                 | Source          |
+|-------:|-----:|-----------------------|-----------------|
+| 13     | 1    | hover_link (0/1)      | `hover_service` |
+| 14     | 1    | hover_flags           | `hover_service` |
+| 15     | 1    | hover_err (`l \| r<<4`)| `hover_service` |
+| 16     | 2    | speed_l (i16, rpm)    | `hover_service` |
+| 18     | 2    | speed_r (i16, rpm)    | `hover_service` |
+| 20     | 4    | odom_l (i32, ticks)   | `hover_service` |
+| 24     | 4    | odom_r (i32, ticks)   | `hover_service` |
+| 28     | 2    | bat_cv (u16, V×100)   | `hover_service` |
+| 30     | 2    | temp_dc (i16, °C×10)  | `hover_service` |
+
+Flags, errors and speeds read 0 while `hover_link` is 0. Odometry is cumulative
+since the Blackpill booted (900 ticks per wheel turn). Meaning of each field and
+the Blackpill↔hoverboard wire format: [`hover-link.md`](hover-link.md).
 
 Field order follows service **registration order**, so adding telemetry means
 appending fields here and bumping the firmware version (`rover_core/version.h`).

@@ -1,5 +1,6 @@
 #include "app/sys_service.h"
 
+#include "board/board.h"
 #include "drivers/led.h"
 #include "rover_core/command.h"
 #include "rover_core/protocol.h"
@@ -23,6 +24,20 @@ static int sys_on_command(service_t *self, const command_t *cmd, uint32_t now_ms
 {
     (void)self;
     (void)now_ms;
+    if (cmd->opcode == TC_BOOT_ENTER) {
+        uint32_t key;
+        if (!command_read_u32(cmd, 0, &key)) {
+            return ROVER_ERR_ARGS;
+        }
+        if (key != BOOT_ENTER_KEY) {
+            return ROVER_ERR_RANGE;
+        }
+#ifdef USE_BOOTLOADER
+        board_enter_bootloader();   /* never returns: motors stop with the reset */
+#else
+        return ROVER_ERR_UNKNOWN_CMD; /* no bootloader behind this build */
+#endif
+    }
     if (cmd->opcode != TC_LED) {
         return ROVER_NOT_HANDLED;
     }

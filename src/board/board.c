@@ -13,6 +13,18 @@
  *   AHB  = 96 MHz (/1)   APB1 = 48 MHz (/2)   APB2 = 96 MHz (/1)
  *   APB1 timer clock is doubled -> 96 MHz (TIM2/TIM3).
  */
+void board_enter_bootloader(void)
+{
+    /* Must match BOOT_BKP_MAGIC in ADEPCUR-BOOT/ports/stm32f411/boot_main.c. */
+    const uint32_t BOOT_BKP_MAGIC = 0xB007ADE0u;
+    RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+    (void)RCC->APB1ENR;
+    PWR->CR |= PWR_CR_DBP;          /* unlock the backup domain */
+    RTC->BKP0R = BOOT_BKP_MAGIC;
+    __DSB();
+    NVIC_SystemReset();
+}
+
 void board_clock_init(void)
 {
     /* 1. Turn on HSE and wait for it to stabilise. */

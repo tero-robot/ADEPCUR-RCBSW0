@@ -4,6 +4,7 @@
 #include "stream_buffer.h"
 #include "task.h"
 
+#include "app/hover_service.h"
 #include "app/link_uart.h"
 #include "app/motion_service.h"
 #include "app/sys_service.h"
@@ -36,7 +37,12 @@ static registry_t s_registry;
 static uplink_t   s_uplink;
 static downlink_t s_downlink;
 static link_t     s_link;
-static service_t *s_services[2];
+#ifdef USE_HOVERBOARD
+#define SERVICE_COUNT 3
+#else
+#define SERVICE_COUNT 2
+#endif
+static service_t *s_services[SERVICE_COUNT];
 
 static uint32_t now_ms(void)
 {
@@ -52,12 +58,31 @@ static void control_task(void *arg)
     uint8_t buf[64];
 
     for (;;) {
+#ifdef USE_HOVERBOARD
+        /* TC_HOVER_BRIDGE: raw byte bridge to the hoverboard (firmware update
+         * from the ESP32). No services, no telemetry: nothing else may write to
+         * the ground TX while bridged bytes go through it. */
+        if (hover_service_bridge_active()) {
+            hover_service_bridge_pump(s_rx_stream, s_tx_stream);
+            continue;
+        }
+#endif
         size_t n = xStreamBufferReceive(s_rx_stream, buf, sizeof buf, block);
         uint32_t now = now_ms();
 
         for (size_t i = 0; i < n; i++) {
             uplink_feed(&s_uplink, buf[i], now);
+#ifdef USE_HOVERBOARD
+            if (hover_service_bridge_active()) {
+                break;   /* bytes after TC_HOVER_BRIDGE are dropped; the ESP32 waits */
+            }
+#endif
         }
+#ifdef USE_HOVERBOARD
+        if (hover_service_bridge_active()) {
+            continue;
+        }
+#endif
 
         registry_tick_all(&s_registry, now);
 
@@ -108,7 +133,10 @@ void app_run(void)
 
     s_services[0] = sys_service();     /* registration order defines the */
     s_services[1] = motion_service();  /* TM_STATE field order            */
-    registry_init(&s_registry, s_services, 2);
+#ifdef USE_HOVERBOARD
+    s_services[2] = hover_service();   /* after motion: sends its outputs */
+#endif
+    registry_init(&s_registry, s_services, SERVICE_COUNT);
     registry_init_all(&s_registry);
 
     uplink_init(&s_uplink, &s_registry);

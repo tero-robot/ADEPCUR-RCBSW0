@@ -31,6 +31,7 @@ set(TESTS
     test_registry
     test_motion_control
     test_pipeline
+    test_hover_link
 )
 
 foreach(t ${TESTS})

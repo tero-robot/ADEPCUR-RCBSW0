@@ -8,4 +8,11 @@
  */
 void board_clock_init(void);
 
+/**
+ * Reset into the ADEPCUR-BOOT bootloader (USE_BOOTLOADER builds): leaves the
+ * request in RTC backup register 0 (survives the reset) and resets. Never
+ * returns. Everything (motors included) goes back to reset state.
+ */
+__attribute__((noreturn)) void board_enter_bootloader(void);
+
 #endif /* BOARD_BOARD_H */

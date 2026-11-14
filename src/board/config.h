@@ -11,7 +11,11 @@
  *   MCU            STM32F411CEU6  (25 MHz HSE crystal, 96 MHz SYSCLK)
  *   LED            PC13           (onboard, active-low)
  *   Comms UART     USART1  TX=PA9, RX=PA10  (to ESP32 bridge / USB-TTL)
- *   Motors (L298N)
+ *   Hover UART     USART2  TX=PA2, RX=PA3   (to the hoverboard mainboard; by default
+ *                          its LEFT sideboard cable = its USART2: PA2->PA3, PA3<-PA2,
+ *                          GND. See doc/hover-link.md)
+ *                          [USE_HOVERBOARD builds]
+ *   Motors (L298N)         [non-USE_HOVERBOARD builds only]
  *     Left  pair   ENA=PA0 (TIM2_CH1)  IN1=PB0  IN2=PB1
  *     Right pair   ENB=PA7 (TIM3_CH2)  IN3=PB10 IN4=PB2
  */
@@ -20,10 +24,21 @@
 #define HSE_FREQ_HZ        25000000u   /* Blackpill crystal            */
 #define SYSCLK_HZ          96000000u   /* PLL output                   */
 #define APB1_TIMER_CLK_HZ  96000000u   /* APB1 /2 -> timers x2         */
+#define APB1_CLK_HZ        48000000u   /* USART2 lives on APB1         */
 #define APB2_CLK_HZ        96000000u   /* USART1 lives on APB2         */
 
 /* ---- Comms link -------------------------------------------------------- */
 #define UART_BAUD          115200u
+
+/* ---- Hoverboard link (USE_HOVERBOARD) -------------------------------- */
+/* Must match USART3_BAUD in ADEPCUR-HOVER's Inc/config.h. */
+#define HOVER_UART_BAUD    115200u
+/* Link considered down if no TM_HOVER_FB arrives within this window. The
+ * hoverboard sends every 20 ms, so this tolerates ~10 lost frames. */
+#define HOVER_LINK_TIMEOUT_MS 200u
+/* TC_HOVER_BRIDGE: leave bridge mode (via reset) after this long with no bytes
+ * from the ground side. The ESP32 never pauses that long mid-update. */
+#define HOVER_BRIDGE_IDLE_MS  3000u
 
 /* ---- Motor PWM --------------------------------------------------------- */
 /* Timer clock 96 MHz, PSC+1 = 5, ARR+1 = 1000  ->  ~19.2 kHz (inaudible),

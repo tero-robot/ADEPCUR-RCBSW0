@@ -2,7 +2,8 @@
 
 Firmware para la placa de control del ROVER, basada en un **STM32F411CE
 ("Blackpill")**. Procesa telecomandos y publica telemetría por UART, y controla
-los dos pares de motores a través de un **L298N**.
+los motores a través del **controlador del hoverboard** (firmware FOC
+[`ADEPCUR-HOVER`](../ADEPCUR-HOVER), por USART2) o, como alternativa, de un **L298N**.
 
 ![Diagrama de bloques](./doc/assets/block-diagram.png)
 
@@ -25,8 +26,8 @@ los dos pares de motores a través de un **L298N**.
 lib/rover_core/   Núcleo independiente de hardware/RTOS (C11 puro, testeable en PC)
 src/              Firmware del target: drivers a registro + FreeRTOS
   board/          reloj (96 MHz) y mapa de pines (config.h)
-  drivers/        led, motor (L298N), uart (USART1), usb_cdc (TinyUSB)
-  app/            servicios (sys, motion) + tareas de FreeRTOS
+  drivers/        led, hover_uart (USART2), motor (L298N), uart (USART1), usb_cdc (TinyUSB)
+  app/            servicios (sys, motion, hover) + tareas de FreeRTOS
   config/         FreeRTOSConfig.h y tusb_config.h
   usb/            descriptores USB-CDC
 tests/            Tests unitarios del núcleo (se corren en la PC, no en el MCU)
@@ -53,6 +54,17 @@ requiere soldar nada y aparece como `/dev/ttyACM*`.
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake -DUSE_USB_CDC=ON
 cmake --build build
 ```
+
+### Backend de motores
+
+Por defecto (`-DUSE_HOVERBOARD=ON`) el Blackpill comanda la placa del hoverboard
+por **USART2** (PA2 TX → RX del hover, PA3 RX ← TX del hover, GND; por defecto el
+cable del sideboard derecho del hover, **sin** el pin de 15 V) con el mismo `simpleprotocol` + CRC-8 del enlace de tierra.
+El hover tiene que correr `ADEPCUR-HOVER` compilado con
+`make -e VARIANT=VARIANT_ADEPCUR`. Formato, seguridad y checklist de banco:
+[`doc/hover-link.md`](./doc/hover-link.md).
+
+Para el chasis viejo con L298N: `-DUSE_HOVERBOARD=OFF`.
 
 > El backend USB-CDC (TinyUSB, se baja solo con FetchContent) está implementado
 > pero **todavía no se probó en hardware**. El host debe abrir el puerto con DTR
@@ -159,6 +171,7 @@ el PID de velocidad contra los tacómetros. Detalles en
   referencia de telecomandos y telemetría, y tutorial para agregar servicios.
 - [`doc/architecture.md`](./doc/architecture.md) — arquitectura del firmware.
 - [`doc/protocol.md`](./doc/protocol.md) — referencia rápida del protocolo (inglés).
+- [`doc/hover-link.md`](./doc/hover-link.md) — enlace Blackpill ↔ placa del hoverboard (inglés).
 
 Generar el ICD en PDF (requiere `pandoc` + un motor LaTeX como `pdflatex`):
 
