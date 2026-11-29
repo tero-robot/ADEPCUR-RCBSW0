@@ -32,6 +32,7 @@ set(TESTS
     test_motion_control
     test_pipeline
     test_hover_link
+    test_multilink
 )
 
 foreach(t ${TESTS})
