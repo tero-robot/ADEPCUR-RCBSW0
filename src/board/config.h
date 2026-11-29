@@ -24,7 +24,8 @@
 #if defined(BOARD_BLUEPILL)
 /* Blue Pill (STM32F103C8 / CKS32F103C8): 8 MHz HSE -> 72 MHz, or 64 MHz from
  * the internal oscillator if the crystal does not start (see board_f103.c).
- * Same pins as the Blackpill: LED PC13, USART1 PA9/PA10, USART2 PA2/PA3. */
+ * Same pins as the Blackpill: LED PC13, USART1 PA9/PA10, USART2 PA2/PA3,
+ * plus USART3 PB10/PB11 (second ground link, ESP32-S3; see LINK_AUX_USART3). */
 #include <stdint.h>
 extern uint32_t g_apb1_hz;                /* set by board_clock_init()   */
 extern uint32_t g_apb2_hz;
@@ -41,6 +42,18 @@ extern uint32_t g_apb2_hz;
 
 /* ---- Comms link -------------------------------------------------------- */
 #define UART_BAUD          115200u
+
+/* Segundo link de tierra (sólo Blue Pill): USART3 TX=PB10, RX=PB11 a la
+ * ESP32-S3 ("oído"; S3 GPIO17 TX -> PB11, S3 GPIO18 RX <- PB10). Acepta los
+ * mismos telecomandos que USART1 (salvo TC_BOOT_ENTER / TC_HOVER_BRIDGE) y
+ * recibe el mismo TM_STATE. Ver doc/ground-links.md.
+ * En el Blackpill queda apagado: el F411 no tiene USART3. */
+#if defined(BOARD_BLUEPILL) && !defined(USE_USB_CDC)
+#define LINK_AUX_USART3    1
+#else
+#define LINK_AUX_USART3    0
+#endif
+#define UART3_BAUD         115200u
 
 /* ---- Hoverboard link (USE_HOVERBOARD) -------------------------------- */
 /* Must match USART3_BAUD in ADEPCUR-HOVER's Inc/config.h. */
