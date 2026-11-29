@@ -78,6 +78,12 @@ Single-owner design, so no locks are needed on service state:
 | `tx` task        | the transmit path → drains the TX stream to USART1 |
 | `hb` task        | the onboard LED (PC13): the heartbeat/liveness indicator |
 
+On the Blue Pill a second ground link, USART3 (ESP32-S3), follows the same rules:
+its ISR owns its RX stream and drains its TX stream (TXEIE, no extra task); the
+`control` task feeds its bytes into a separate frame decoder (uplink port 1) and
+TM_STATE goes out on both links through `link_fanout`. See
+[`ground-links.md`](ground-links.md).
+
 Data crosses task boundaries only through FreeRTOS stream buffers (RX and TX),
 never through shared mutable state. The one cross-task variable is the LED mode:
 a single volatile word set by the control task (on `TC_LED`) and read by the

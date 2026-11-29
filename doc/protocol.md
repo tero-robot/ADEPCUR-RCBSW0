@@ -8,6 +8,12 @@ The **framing** is wire-compatible with
 existing C++/Python ground-control tooling can be reused. The **payloads**
 (opcodes and fields) are rover-specific and defined below.
 
+**Links.** Blackpill: USART1 (PA9/PA10, ESP32-CAM) or USB-CDC. **Blue Pill:
+USART1 and USART3** (PB10 TX3 / PB11 RX3, ESP32-S3), both 115200 8N1, each with
+its own frame decoder, same commands, same `TM_STATE` on both. `TC_BOOT_ENTER`
+and `TC_HOVER_BRIDGE` are only accepted on USART1 (status 1 on USART3). Details
+(en español): [`ground-links.md`](ground-links.md).
+
 ## Framing (`simpleprotocol`)
 
 ```
@@ -54,7 +60,8 @@ Every telecommand produces a status, reported back in `TM_STATE`:
 
 ## Telemetry (downlink: rover → ground)
 
-One `TM_STATE` frame is emitted every second.
+One `TM_STATE` frame is emitted every second (on every ground link: on the
+Blue Pill, USART1 and USART3 get the same frame).
 
 | Opcode | Name       |
 |-------:|------------|

@@ -105,19 +105,23 @@ CKS32F103C8T6. Los pines son los mismos que en el Blackpill, así que no se reca
 | Función | Pines |
 |---|---|
 | ESP32 | USART1, PA9/PA10 |
+| ESP32-S3 ("oído") | USART3, PB10 (TX3) / PB11 (RX3) — sólo Blue Pill |
 | Hoverboard | USART2, PA2/PA3 |
 | LED | PC13 |
+
+Por USART1 y USART3 entran los mismos telecomandos y sale el mismo `TM_STATE`
+(cada UART con su decodificador); ver [`doc/ground-links.md`](doc/ground-links.md).
 
 ```bash
 cmake -S . -B build-bluepill -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/arm-none-eabi.cmake \
       -DCMAKE_BUILD_TYPE=Release -DBOARD=bluepill
-cmake --build build-bluepill     # ~26 KB de flash, ~15,6 KB de 20 KB de RAM
+cmake --build build-bluepill     # ~27 KB de flash, ~15,9 KB de 20 KB de RAM
 ```
 
 **Diferencias con el Blackpill:**
 - **Reloj:** cristal de 8 MHz → 72 MHz. Si el cristal no arranca, sigue con el oscilador interno a 64 MHz; las UART se ajustan solas.
 - **FreeRTOS:** usa 12 KB de heap, contra 32 KB en el Blackpill.
-- **Lo que no está portado:** el backend L298N y el USB-CDC. Para la Blue Pill van siempre `USE_HOVERBOARD=ON` y USART1.
+- **Lo que no está portado:** el backend L298N y el USB-CDC. Para la Blue Pill van siempre `USE_HOVERBOARD=ON` y USART1 (+ USART3 a la S3).
 - **La app va en `0x08004200`, igual que en el Blackpill.** El bootloader es `ADEPCUR-BOOT/ports/bluepill`, y se presenta como "Blackpill". Por eso el actualizador del ESP (`/update/blackpill`) sirve sin cambios.
 - **La primera grabación es con ST-Link:** el F103 no tiene DFU por USB. Ver `ADEPCUR-BOOT/README.md`.
 

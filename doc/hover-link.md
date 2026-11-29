@@ -19,6 +19,10 @@ There is no shared code between the two repos. The two sides are hand-mirrored:
 ## Physical
 
 On the rover: the hoverboard's **right** sideboard cable (USART3), since 2026-11-09.
+That is the *hoverboard's* USART3. On the Blue Pill, USART3 (PB10/PB11) is **not
+free**: since `tarea/usart3-oido` it is a second ground link to the ESP32-S3
+([`ground-links.md`](ground-links.md)). The Blackpill/Blue Pill side of this
+link stays on USART2 PA2/PA3.
 Selectable on the hoverboard with `ADEPCUR_ROVERLINK_USART` in `Inc/config.h`
 (2 = left, 3 = right) **and** `BOOT_HOVER_UART` in ADEPCUR-BOOT's F103 port
 (the bootloader must listen on the same cable); the Blackpill side doesn't change.
