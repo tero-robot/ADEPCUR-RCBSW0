@@ -43,7 +43,7 @@ static StreamBufferHandle_t s_tx_stream;
 #if LINK_AUX_USART3
 /* Comandos al ~10 Hz (11 B por frame): 128 B sobran entre dos vueltas de la
  * tarea control (<= CONTROL_TICK_MS). TX: un TM_STATE (37 B) por segundo. */
-#define AUX_RX_STREAM_BYTES 128
+#define AUX_RX_STREAM_BYTES 256   /* en bridge entran WRITE de 138 B */
 #define AUX_TX_STREAM_BYTES 128
 static StreamBufferHandle_t s_aux_rx_stream;
 static StreamBufferHandle_t s_aux_tx_stream;
@@ -51,13 +51,15 @@ static link_t        s_aux_link;
 static link_fanout_t s_tm_fanout;
 static link_t        s_tm_link;     /* TM_STATE -> USART1 + USART3 */
 
-/* La USART3 no puede pedir mantenimiento: el bootloader (ADEPCUR-BOOT
- * ports/bluepill) y el bridge al hoverboard sólo hablan por USART1, así que un
- * TC_BOOT_ENTER desde la S3 dejaría la placa en un bootloader que no la oye. */
-static bool aux_allow(uint8_t opcode)
+/* La USART3 puede pedir mantenimiento igual que la USART1: el bootloader
+ * (ADEPCUR-BOOT ports/bluepill, desde tarea/bluepill-usart3) escucha por las
+ * dos, y el bridge al hoverboard usa el link desde el que se pidió. */
+#ifdef USE_HOVERBOARD
+static bool aux_write(const uint8_t *data, size_t len)
 {
-    return opcode != TC_BOOT_ENTER && opcode != TC_HOVER_BRIDGE;
+    return uart3_write(data, len);
 }
+#endif
 #endif
 
 static registry_t s_registry;
@@ -70,6 +72,15 @@ static link_t     s_link;
 #define SERVICE_COUNT 2
 #endif
 static service_t *s_services[SERVICE_COUNT];
+
+#ifdef USE_HOVERBOARD
+static bool main_write(const uint8_t *data, size_t len)
+{
+    return xStreamBufferSend(s_tx_stream, data, len, pdMS_TO_TICKS(20)) == len;
+}
+
+static unsigned s_bridge_port = PORT_MAIN;   /* link que pidió TC_HOVER_BRIDGE */
+#endif
 
 static uint32_t now_ms(void)
 {
@@ -90,7 +101,13 @@ static void control_task(void *arg)
          * from the ESP32). No services, no telemetry: nothing else may write to
          * the ground TX while bridged bytes go through it. */
         if (hover_service_bridge_active()) {
-            hover_service_bridge_pump(s_rx_stream, s_tx_stream);
+#if LINK_AUX_USART3
+            if (s_bridge_port == PORT_AUX) {
+                hover_service_bridge_pump(s_aux_rx_stream, aux_write);
+                continue;
+            }
+#endif
+            hover_service_bridge_pump(s_rx_stream, main_write);
             continue;
         }
 #endif
@@ -101,6 +118,7 @@ static void control_task(void *arg)
             uplink_feed_port(&s_uplink, PORT_MAIN, buf[i], now);
 #ifdef USE_HOVERBOARD
             if (hover_service_bridge_active()) {
+                s_bridge_port = PORT_MAIN;
                 break;   /* bytes after TC_HOVER_BRIDGE are dropped; the ESP32 waits */
             }
 #endif
@@ -113,12 +131,23 @@ static void control_task(void *arg)
 
 #if LINK_AUX_USART3
         /* USART3: sin bloquear (la espera es sobre USART1, a lo sumo
-         * CONTROL_TICK_MS). Decodificador propio: PORT_AUX. Esta rama no puede
-         * activar el bridge (aux_allow lo filtra). */
-        while ((n = xStreamBufferReceive(s_aux_rx_stream, buf, sizeof buf, 0)) > 0) {
+         * CONTROL_TICK_MS). Decodificador propio: PORT_AUX. Si la S3 pide el
+         * bridge, desde acá el pump usa los streams de USART3. */
+        bool bridged = false;
+        while (!bridged && (n = xStreamBufferReceive(s_aux_rx_stream, buf, sizeof buf, 0)) > 0) {
             for (size_t i = 0; i < n; i++) {
                 uplink_feed_port(&s_uplink, PORT_AUX, buf[i], now);
+#ifdef USE_HOVERBOARD
+                if (hover_service_bridge_active()) {
+                    s_bridge_port = PORT_AUX;
+                    bridged = true;
+                    break;   /* lo que siga lo descarta; la S3 espera */
+                }
+#endif
             }
+        }
+        if (bridged) {
+            continue;
         }
 #endif
 
@@ -187,7 +216,6 @@ void app_run(void)
     uplink_init(&s_uplink, &s_registry);
     s_link = link_uart_make(s_tx_stream);
 #if LINK_AUX_USART3
-    uplink_set_filter(&s_uplink, PORT_AUX, aux_allow);
     s_aux_link = link_uart3_make();
     link_fanout_init(&s_tm_fanout);
     link_fanout_add(&s_tm_fanout, &s_link);
