@@ -3,7 +3,7 @@
 
 #include "app/tasks.h"
 #include "board/board.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
 #include "drivers/led.h"
 #ifndef USE_HOVERBOARD
 #include "drivers/motor.h"
@@ -23,7 +23,7 @@ int main(void)
     SCB->VTOR = (uint32_t)g_pfnVectors;
     __DSB();
 #endif
-    board_clock_init();   /* SYSCLK -> 96 MHz (must be first) */
+    board_clock_init();   /* SYSCLK -> 96 MHz Blackpill / 72 MHz Blue Pill (must be first) */
     led_init();
 #ifndef USE_HOVERBOARD
     motor_init();         /* motors start coasting */

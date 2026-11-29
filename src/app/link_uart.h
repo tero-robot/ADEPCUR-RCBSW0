@@ -13,4 +13,11 @@
  */
 link_t link_uart_make(StreamBufferHandle_t tx_stream);
 
+/**
+ * Link de la USART3 (segundo link de tierra, Blue Pill, LINK_AUX_USART3):
+ * escribe frame entero o nada en el stream de TX de drivers/uart3, que vacía
+ * su ISR. Sólo definido si LINK_AUX_USART3.
+ */
+link_t link_uart3_make(void);
+
 #endif /* APP_LINK_UART_H */

@@ -29,6 +29,9 @@ service_t *hover_service(void);
 #include "stream_buffer.h"
 
 bool hover_service_bridge_active(void);
-void hover_service_bridge_pump(StreamBufferHandle_t ground_rx, StreamBufferHandle_t ground_tx);
+/** Escribe hacia tierra por el link que pidió el bridge (USART1 o USART3).
+ *  Devuelve false si no entró (se reintenta). */
+typedef bool (*hover_ground_write_t)(const uint8_t *data, size_t len);
+void hover_service_bridge_pump(StreamBufferHandle_t ground_rx, hover_ground_write_t ground_write);
 
 #endif /* APP_HOVER_SERVICE_H */

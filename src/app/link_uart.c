@@ -1,5 +1,8 @@
 #include "app/link_uart.h"
 
+#include "board/config.h"
+#include "drivers/uart3.h"
+
 static void link_uart_write(void *ctx, const uint8_t *data, size_t len)
 {
     StreamBufferHandle_t tx = (StreamBufferHandle_t)ctx;
@@ -28,3 +31,22 @@ link_t link_uart_make(StreamBufferHandle_t tx_stream)
     };
     return l;
 }
+
+#if LINK_AUX_USART3
+static void link_uart3_write(void *ctx, const uint8_t *data, size_t len)
+{
+    (void)ctx;
+    /* Frame entero o nada, sin bloquear (mismo criterio que arriba). */
+    (void)uart3_write(data, len);
+}
+
+link_t link_uart3_make(void)
+{
+    link_t l = {
+        .ctx = NULL,
+        .write = link_uart3_write,
+        .read_byte = link_uart_read,
+    };
+    return l;
+}
+#endif

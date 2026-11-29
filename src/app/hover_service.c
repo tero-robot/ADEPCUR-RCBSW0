@@ -3,7 +3,7 @@
 #include "FreeRTOS.h"
 #include "stream_buffer.h"
 #include "task.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
 
 #include "app/motion_service.h"
 #include "board/config.h"
@@ -118,7 +118,7 @@ bool hover_service_bridge_active(void)
     return s_bridge;
 }
 
-void hover_service_bridge_pump(StreamBufferHandle_t ground_rx, StreamBufferHandle_t ground_tx)
+void hover_service_bridge_pump(StreamBufferHandle_t ground_rx, hover_ground_write_t ground_write)
 {
     static TickType_t last_ground = 0;
     if (last_ground == 0) {
@@ -145,7 +145,9 @@ void hover_service_bridge_pump(StreamBufferHandle_t ground_rx, StreamBufferHandl
 
     /* hoverboard -> ground */
     while ((n = xStreamBufferReceive(s_hover.rx, buf, sizeof buf, 0)) > 0) {
-        xStreamBufferSend(ground_tx, buf, n, pdMS_TO_TICKS(20));
+        for (int tries = 0; tries < 20 && !ground_write(buf, n); tries++) {
+            vTaskDelay(1);
+        }
     }
 
     if ((xTaskGetTickCount() - last_ground) > pdMS_TO_TICKS(HOVER_BRIDGE_IDLE_MS)) {

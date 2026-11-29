@@ -1,7 +1,7 @@
 #include "board/board.h"
 
 #include "board/config.h"
-#include "stm32f4xx.h"
+#include "board/mcu.h"
 
 /*
  * Clock tree (25 MHz HSE -> 96 MHz SYSCLK):
