@@ -19,6 +19,12 @@
 #define TC_LED          0x01  /* fields: u8 state (0 = off, 1 = on)         */
 #define TC_ARM          0x02  /* fields: u8 state (0 = disarm, 1 = arm)     */
 #define TC_SET_THROTTLE 0x03  /* fields: i16 left, i16 right (see scaling)  */
+#define TC_LINK_MASK    0x04  /* fields: u8 state (1 = ignore TC_ARM(1) and
+                               * TC_SET_THROTTLE from the other ground links,
+                               * 0 = accept them again). Only from the master
+                               * link (the ESP32-S3 on the Blue Pill). Lapses
+                               * UPLINK_MASK_HOLD_MS after the last one, so it
+                               * must be repeated. Since 0.2.1. */
 #define TC_BOOT_ENTER   0x20  /* fields: u32 key = BOOT_ENTER_KEY. Resets into
                                * the ADEPCUR-BOOT bootloader for a firmware
                                * update (USE_BOOTLOADER builds). No reply: the

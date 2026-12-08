@@ -21,6 +21,16 @@ el link por USART1 (o USB-CDC). Lo decide `LINK_AUX_USART3` en `src/board/config
 
 - Los dos aceptan `TC_LED`, `TC_ARM`, `TC_SET_THROTTLE` con el mismo framing,
   y se despachan al mismo registry: un `TC_ARM` por un link vale para el otro.
+- **La S3 manda (0.2.1):** mientras por USART3 llegan `TC_ARM` / `TC_SET_THROTTLE`
+  (alguno en el último segundo), los mismos comandos por USART1 se descartan sin
+  dejar rastro (`uplink_set_master`). La ESP32-CAM repite `TC_SET_THROTTLE 0 0`
+  cada 100 ms aunque nadie maneje por ella y pisaba las órdenes de la S3: el
+  rover andaba a los tirones. Un `TC_ARM 0` (desarmar) pasa siempre, venga de
+  donde venga. Con la S3 callada 1 s, la cámara vuelve a poder manejar.
+- **`TC_LINK_MASK` (0x04, u8; sólo desde USART3):** con 1, la placa ignora
+  `TC_ARM(1)` y `TC_SET_THROTTLE` de USART1 aunque la S3 no esté manejando (la
+  cámara como sensor y nada más); con 0 los vuelve a aceptar. Vence a los 3 s:
+  la S3 lo repite cada segundo (parámetro `cam_ordenes` del oído). Desarmar pasa igual.
 - **Sólo USART1** acepta `TC_BOOT_ENTER` (0x20) y `TC_HOVER_BRIDGE` (0x30). Por
   USART3 se rechazan con `last_cmd_status = 1` (comando desconocido): el
   bootloader de la Blue Pill y el bridge al hoverboard sólo hablan por USART1, y

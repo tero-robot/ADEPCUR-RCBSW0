@@ -39,6 +39,7 @@ static StreamBufferHandle_t s_tx_stream;
 /* Puertos del uplink: cada link de tierra con su propio decodificador. */
 #define PORT_MAIN 0u   /* USART1 (ESP32-CAM) o USB-CDC */
 #define PORT_AUX  1u   /* USART3 (ESP32-S3), sólo LINK_AUX_USART3 */
+#define UPLINK_MASTER_HOLD_MS 1000u   /* S3 callada este tiempo: la cámara vuelve a poder manejar */
 
 #if LINK_AUX_USART3
 /* Comandos al ~10 Hz (11 B por frame): 128 B sobran entre dos vueltas de la
@@ -214,6 +215,12 @@ void app_run(void)
     registry_init_all(&s_registry);
 
     uplink_init(&s_uplink, &s_registry);
+#if LINK_AUX_USART3
+    /* La S3 manda: mientras ella maneja (repite la orden cada 100 ms), lo que diga la
+     * ESP32-CAM sobre armar o velocidad no cuenta. La cámara repite "throttle 0" cada
+     * 100 ms aunque nadie maneje por ella, y pisaba las órdenes de la S3. */
+    uplink_set_master(&s_uplink, PORT_AUX, UPLINK_MASTER_HOLD_MS);
+#endif
     s_link = link_uart_make(s_tx_stream);
 #if LINK_AUX_USART3
     s_aux_link = link_uart3_make();

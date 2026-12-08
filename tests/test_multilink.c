@@ -236,6 +236,83 @@ static void run_tests(void)
     downlink_publish(&down, 8000);
     CHECK_EQ(count_frames(&cam, tm_cam, &len_cam), 1);
     CHECK_EQ(s3.tx_len, 0);
+
+    /* --- La S3 (puerto 1) enmascara a la cámara (puerto 0) mientras maneja. --- */
+    {
+        motion_control_t m2;
+        motion_control_init(&m2, FAILSAFE_MS);
+        service_t m2_svc = {.name = "motion", .vt = &motion_vt, .state = &m2};
+        service_t *it2[] = {&m2_svc};
+        registry_t reg2;
+        registry_init(&reg2, it2, 1);
+        uplink_t u2;
+        uplink_init(&u2, &reg2);
+        uplink_set_master(&u2, 1, 1000);
+
+        uint8_t arm[FRAME_MAX_SIZE], des[FRAME_MAX_SIZE], ade[FRAME_MAX_SIZE], cero[FRAME_MAX_SIZE];
+        const size_t n_arm = make_frame(arm, (const uint8_t[]){TC_ARM, 1}, 2);
+        const size_t n_des = make_frame(des, (const uint8_t[]){TC_ARM, 0}, 2);
+        const size_t n_ade = make_frame(ade, (const uint8_t[]){TC_SET_THROTTLE, 0xF4, 0x01, 0xF4, 0x01}, 5);   /* 500, 500 */
+        const size_t n_cero = make_frame(cero, (const uint8_t[]){TC_SET_THROTTLE, 0, 0, 0, 0}, 5);
+
+        /* Sin la S3, la cámara maneja como siempre. */
+        feed(&u2, 0, arm, n_arm, 100);
+        feed(&u2, 0, ade, n_ade, 110);
+        CHECK(motion_control_output_l(&m2) > 0.4f);
+        feed(&u2, 0, des, n_des, 120);
+        CHECK(motion_control_output_l(&m2) == 0.0f);
+
+        /* La S3 arma y avanza; los "throttle 0" de la cámara ya no frenan. */
+        feed(&u2, 1, arm, n_arm, 1000);
+        for (uint32_t t = 1000; t < 3000; t += 100) {
+            feed(&u2, 1, ade, n_ade, t);
+            feed(&u2, 0, cero, n_cero, t + 50);
+            CHECK(motion_control_output_l(&m2) > 0.4f);
+        }
+        /* Tampoco puede armar ni cambia el estado del último comando... */
+        u2.last_status = 77;
+        feed(&u2, 0, arm, n_arm, 2960);
+        CHECK_EQ(u2.last_status, 77);
+        /* ...pero desarmar (parar) se puede desde cualquier lado. */
+        feed(&u2, 0, des, n_des, 2970);
+        CHECK(motion_control_output_l(&m2) == 0.0f);
+
+        /* La S3 se calla 1 s: la cámara vuelve a poder manejar. */
+        feed(&u2, 0, arm, n_arm, 2900 + 999);
+        feed(&u2, 0, ade, n_ade, 2900 + 999);
+        CHECK(motion_control_output_l(&m2) == 0.0f);
+        feed(&u2, 0, arm, n_arm, 3900);
+        feed(&u2, 0, ade, n_ade, 3900);
+        CHECK(motion_control_output_l(&m2) > 0.4f);
+        feed(&u2, 0, des, n_des, 3910);
+
+        /* TC_LINK_MASK(1) desde la S3: la cámara no maneja aunque la S3 esté callada. */
+        uint8_t tapar[FRAME_MAX_SIZE], destapar[FRAME_MAX_SIZE];
+        const size_t n_tapar = make_frame(tapar, (const uint8_t[]){TC_LINK_MASK, 1}, 2);
+        const size_t n_destapar = make_frame(destapar, (const uint8_t[]){TC_LINK_MASK, 0}, 2);
+        feed(&u2, 0, tapar, n_tapar, 10000);                /* la cámara no puede pedirlo */
+        CHECK_EQ(u2.last_status, ROVER_ERR_UNKNOWN_CMD);
+        feed(&u2, 0, arm, n_arm, 10010);
+        feed(&u2, 0, ade, n_ade, 10010);
+        CHECK(motion_control_output_l(&m2) > 0.4f);
+        feed(&u2, 0, des, n_des, 10020);
+        feed(&u2, 1, tapar, n_tapar, 11000);
+        CHECK_EQ(u2.last_status, ROVER_OK);
+        feed(&u2, 0, arm, n_arm, 13000);
+        feed(&u2, 0, ade, n_ade, 13000);
+        CHECK(motion_control_output_l(&m2) == 0.0f);
+        /* Vence a los 3 s si la S3 no lo repite... */
+        feed(&u2, 0, arm, n_arm, 14000);
+        feed(&u2, 0, ade, n_ade, 14000);
+        CHECK(motion_control_output_l(&m2) > 0.4f);
+        feed(&u2, 0, des, n_des, 14010);
+        /* ...y TC_LINK_MASK(0) lo saca en el momento. */
+        feed(&u2, 1, tapar, n_tapar, 20000);
+        feed(&u2, 1, destapar, n_destapar, 20100);
+        feed(&u2, 0, arm, n_arm, 20200);
+        feed(&u2, 0, ade, n_ade, 20200);
+        CHECK(motion_control_output_l(&m2) > 0.4f);
+    }
 }
 
 TEST_MAIN()
